@@ -16,14 +16,14 @@
  *
  * @return 0 в случае успеха, -1 в случае ошибки.
  */
-int ecdh_compute_common_secret(
+int ecdh_compute_shared_secret(
     EC_KEY *key,
     const EC_POINT *other_public,
     unsigned char *secret_out_buffer,
     int *secret_len_out
 ) {
     if (!key || !other_public || !secret_out_buffer || !secret_len_out){
-        fprintf(stderr, "ECDH COMMON SECRET: передан NULL указатель\n");
+        fprintf(stderr, "ECDH SHARED SECRET: передан NULL указатель\n");
         return -1;
     }
     int len = ECDH_compute_key(
@@ -33,7 +33,7 @@ int ecdh_compute_common_secret(
         key,
         NULL);
     if (len <= 0){
-        fprintf(stderr, "ECDH COMMON SECRET: Ошибка подсчёта общего секрета\n");
+        fprintf(stderr, "ECDH SHARED SECRET: Ошибка подсчёта общего секрета\n");
         return -1;
     }
     *secret_len_out = len;
