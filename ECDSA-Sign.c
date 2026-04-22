@@ -22,8 +22,10 @@ int ecdsa_sign(
     unsigned char **sig_out,
     int *sig_len
 ) {
-    if (!data || !key || !sig_out || !sig_len)
+    if (!data || !key || !sig_out || !sig_len){
+        fprintf(stderr, "ECDSA SIGN: Передан NULL указатель\n");
         return -1;
+    }
 
     int ret = -1;
     EVP_PKEY *pkey = NULL;
@@ -32,38 +34,54 @@ int ecdsa_sign(
     *sig_out = NULL;
     *sig_len = 0;
 
-    // EC_KEY → EVP_PKEY
+    // EC_KEY → EVP_PKEY: Перевод ключа в универсальный формат для подписи 
     pkey = EVP_PKEY_new();
-    if (!pkey)
+    if (!pkey){
+        fprintf(stderr, "ECDSA SIGN: Ошибка создания ключа EVP\n");
         return -1;
+    }
 
-    if (EVP_PKEY_set1_EC_KEY(pkey, key) != 1)
+    if (EVP_PKEY_set1_EC_KEY(pkey, key) != 1){
+        fprintf(stderr, "ECDSA SIGN: Ошибка перевода ключа EC в формат EVP\n");
         goto cleanup;
+    }
 
     mdctx = EVP_MD_CTX_new();
-    if (!mdctx)
+    if (!mdctx){
+        fprintf(stderr, "ECDSA SIGN: Ошибка создания контекста подписи\n");
         goto cleanup;
+    }
 
     // Инициализация подписи (SHA-256 + ECDSA)
-    if (EVP_DigestSignInit(mdctx, NULL, EVP_sha256(), NULL, pkey) != 1)
+    if (EVP_DigestSignInit(mdctx, NULL, EVP_sha256(), NULL, pkey) != 1){
+        fprintf(stderr, "ECDSA SIGN: Ошибка инициализации подписи\n");
         goto cleanup;
+    }
 
     // Подписываем данные
-    if (EVP_DigestSignUpdate(mdctx, data, data_len) != 1)
+    if (EVP_DigestSignUpdate(mdctx, data, data_len) != 1){
+        fprintf(stderr, "ECDSA SIGN: Ошибка во время подписи данных\n");
         goto cleanup;
+    }
 
     // Получаем размер подписи
     size_t len = 0;
-    if (EVP_DigestSignFinal(mdctx, NULL, &len) != 1)
+    if (EVP_DigestSignFinal(mdctx, NULL, &len) != 1){
+        fprintf(stderr, "ECDSA SIGN: Ошибка во время получения размера подписи\n");
         goto cleanup;
+    }
 
     *sig_out = (unsigned char *)malloc(len);
-    if (!*sig_out)
+    if (!*sig_out){
+        fprintf(stderr, "ECDSA SIGN: Ошибка выделения памяти для буфера подписи\n");
         goto cleanup;
+    }
 
     // Получаем подпись
-    if (EVP_DigestSignFinal(mdctx, *sig_out, &len) != 1)
+    if (EVP_DigestSignFinal(mdctx, *sig_out, &len) != 1){
+        fprintf(stderr, "ECDSA SIGN: Ошибка финальной обработки подписи\n");
         goto cleanup;
+    }
 
     *sig_len = (int)len;
     ret = 0;
