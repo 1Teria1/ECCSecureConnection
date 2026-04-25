@@ -1,25 +1,27 @@
 #include <stdio.h>
 #include <openssl/ssl.h>
 #include <openssl/crypto.h>
+#include <string.h>
+#include <stdlib.h>
+
 #include "Message-Structure.c"
 #include "Key-Generation.c"
 #include "AES-256-GCM-cypher.c"
 #include "ECDM-Shared-Secret.c"
+#include "ECDSA-Sign.c"
 
+// функция подписи (предполагается, что ты её добавил)
+int ecdsa_sign(
+    const unsigned char *data,
+    int data_len,
+    EC_KEY *key,
+    unsigned char **sig_out,
+    int *sig_len
+);
 
 int main() {
     EC_KEY *alice = NULL;
     EC_KEY *bob = NULL;
-
-    unsigned char alice_secret[32];
-    unsigned char bob_secret[32];
-    int alice_secret_len = 0;
-    int bob_secret_len = 0;
-
-    unsigned char alice_enc_key[32];
-    unsigned char bob_enc_key[32];
-
-    const unsigned char salt[] = "fixed_salt";
 
     Message msg = {0};
 
@@ -28,20 +30,23 @@ int main() {
         printf("Ошибка генерации ключей\n");
         return 1;
     }
-    printf("Ключи успешно сгенерированы:\n");
-    printf("Bob: Private %, Public");
+    printf("Ключи успешно сгенерированы\n");
 
     // 2. Обмен публичными ключами
     const EC_POINT *alice_pub = EC_KEY_get0_public_key(alice);
     const EC_POINT *bob_pub = EC_KEY_get0_public_key(bob);
 
     // 3. ECDH
+    unsigned char alice_secret[32];
+    unsigned char bob_secret[32];
+    int alice_secret_len = 0;
+    int bob_secret_len = 0;
+
     if (ecdh_compute_shared_secret(alice, bob_pub, alice_secret, &alice_secret_len) != 0 ||
         ecdh_compute_shared_secret(bob, alice_pub, bob_secret, &bob_secret_len) != 0) {
         printf("Ошибка ECDH\n");
         return 1;
     }
-    printf("Общий секрет успешно подсчитан\n");
 
     if (memcmp(alice_secret, bob_secret, alice_secret_len) != 0) {
         printf("Секреты не совпадают!\n");
@@ -51,6 +56,10 @@ int main() {
     printf("Общий секрет совпадает\n");
 
     // 4. HKDF → ключи
+    unsigned char alice_enc_key[32];
+    unsigned char bob_enc_key[32];
+    const unsigned char salt[] = "fixed_salt";
+    
     if (hkdf_derive(alice_secret, alice_secret_len, salt, sizeof(salt),
                     (unsigned char*)"enc", 3, alice_enc_key, 32) != 0 ||
         hkdf_derive(bob_secret, bob_secret_len, salt, sizeof(salt),
@@ -59,7 +68,20 @@ int main() {
         return 1;
     }
 
-    // 5. Алиса шифрует сообщение
+    // 5. AAD (пример: простые метаданные)
+    const char *aad_data = "Alice->Bob";
+
+    msg.aad_len = strlen(aad_data);
+    msg.aad = malloc(msg.aad_len);
+
+    if (!msg.aad) {
+        printf("Ошибка выделения памяти под AAD\n");
+        return 1;
+    }
+
+    memcpy(msg.aad, aad_data, msg.aad_len);
+
+    // 6. Алиса шифрует сообщение
     const char *message = "Hello Bob!";
     msg.encrypted_text = malloc(128);
 
@@ -76,8 +98,8 @@ int main() {
     msg.text_len = aes_gcm_encrypt(
         (unsigned char*)message,
         strlen(message),
-        NULL,
-        0,
+        msg.aad,
+        msg.aad_len,
         alice_enc_key,
         msg.iv,
         msg.encrypted_text,
@@ -88,11 +110,8 @@ int main() {
         printf("Ошибка шифрования\n");
         return 1;
     }
-    printf("Сообщение Алисы успешно защифровано\n");
 
-    // 6. AAD (в примере нет)
-    msg.aad = NULL;
-    msg.aad_len = 0;
+    printf("Сообщение Алисы успешно зашифровано\n");
 
     // 7. Сериализация публичного ключа Алисы
     const EC_GROUP *group = EC_KEY_get0_group(alice);
@@ -125,15 +144,26 @@ int main() {
         return 1;
     }
 
-    // 8. Подпись (заглушка)
-    msg.sign = NULL;
-    msg.sign_len = 0;
+    // 8. ПОДПИСЬ (реальная)
+    if (ecdsa_sign(
+            msg.encrypted_text,
+            msg.text_len,
+            alice,
+            (unsigned char**)&msg.sign,
+            &msg.sign_len
+        ) != 0) {
+        printf("Ошибка подписи\n");
+        return 1;
+    }
 
-    printf("Сообщение подготовлено и записано в структуру Message\n");
+    printf("Подпись успешно создана\n");
+
+    printf("Сообщение полностью готово (шифрование + подпись)\n");
 
     // Очистка
     free(msg.encrypted_text);
     free(msg.public_key);
+    free(msg.sign);
 
     EC_KEY_free(alice);
     EC_KEY_free(bob);
